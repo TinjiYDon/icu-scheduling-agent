@@ -5,3 +5,6 @@
 *.yaml text eol=lf
 *.yml text eol=lf
 *.ps1 text eol=crlf
+*.cmd text eol=crlf
+# Paper manifests verify the original bytes, including mixed line endings.
+scripts/literature_benchmark/*.py -text !eol

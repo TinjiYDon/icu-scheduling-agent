@@ -1,4 +1,4 @@
-# Start ICU scheduling Plotly console (venv only; clear polluted env)
+# Start the V1 console with the legacy PowerShell port preference.
 param(
     [int]$Port = 8502
 )
@@ -11,17 +11,10 @@ Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
 Remove-Item Env:SQLALCHEMY_DATABASE_URI -ErrorAction SilentlyContinue
 
 $env:PYTHONPATH = $root
-$py = Join-Path $root ".venv\Scripts\python.exe"
-if (-not (Test-Path $py)) { throw "Missing venv: $py" }
-
-# Free port if leftover listeners
-Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
-    Write-Host "Stopping PID $($_.OwningProcess) on port $Port"
-    Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+$py = $env:ICU_V1_PYTHON
+if (-not $py -and (Test-Path -LiteralPath ".venv\Scripts\python.exe")) {
+    $py = Join-Path $root ".venv\Scripts\python.exe"
 }
-Start-Sleep -Seconds 1
-
-Write-Host "Starting scheduling console at http://localhost:$Port"
-Write-Host "Nav: 项目 → 运行 → 多目标 → 对照 → 验收  (see docs/DEMO_SCRIPT.md)"
-Write-Host "Using: $py"
-& $py -m streamlit run (Join-Path $root "presentation\streamlit_app.py") --server.port $Port --server.headless true
+if (-not $py) { $py = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
+if (-not (Test-Path -LiteralPath $py)) { throw "Set ICU_V1_PYTHON to the Python executable." }
+& $py -B (Join-Path $root "scripts\start_v1.py") --port $Port --headless

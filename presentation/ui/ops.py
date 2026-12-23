@@ -49,7 +49,7 @@ def _sidebar_controls() -> tuple[int, bool, str, int, int, int]:
         value=int(solver.get("max_time_seconds", 180)),
     )
     n_steps = st.sidebar.number_input("滚动步数 n_steps", min_value=1, max_value=48, value=12)
-    auto_run = st.sidebar.checkbox("首次进入自动运行", value=True, key="ops_auto_run_enabled")
+    auto_run = st.sidebar.checkbox("首次进入自动运行", value=False, key="ops_auto_run_enabled")
     if st.sidebar.button("保存配置", type="primary"):
         _sync_solver_config(int(n_beds), int(cand), int(tmax))
         st.sidebar.success("已保存 optimizer.yaml")
@@ -119,7 +119,7 @@ def _style_high_sofa(df: pd.DataFrame) -> pd.DataFrame:
 
 def render_ops() -> None:
     st.title("ICU 床位调度 · 运行台")
-    st.caption("默认 CP-SAT + 滚动占用；可选 PPO 研究对照 · 首次可自动运行")
+    st.caption("原版 CP-SAT 与 PPO 需要工程数据库。论文模型与独立回放请进入侧栏的 V1 调度工作台。")
 
     from application.run_ppo import run_ppo
 
@@ -144,19 +144,16 @@ def render_ops() -> None:
         and st.session_state.last_sim_payload is None
         and not run
     )
-    if should_auto:
+    if run or should_auto:
         st.session_state.ops_auto_ran = True
-        _sync_solver_config(n_beds, cand, tmax)
-        with st.spinner("首次进入：自动运行 CP-SAT + 滚动仿真…"):
-            st.session_state.last_sim_payload = run_simulation_with_plan(n_steps=n_steps)
-        st.success("自动运行完成（侧栏可关闭「首次进入自动运行」）")
-
-    if run:
-        _sync_solver_config(n_beds, cand, tmax)
-        with st.spinner("SOFA → CP-SAT → 滚动仿真…"):
-            payload = run_simulation_with_plan(n_steps=n_steps)
+        try:
+            _sync_solver_config(n_beds, cand, tmax)
+            with st.spinner("SOFA → CP-SAT → 滚动仿真…"):
+                payload = run_simulation_with_plan(n_steps=n_steps)
+        except Exception:
+            st.error("工程求解失败，请核对本地数据库、特征表及资源配置。V1 工作台可独立运行。")
+            return
         st.session_state.last_sim_payload = payload
-        st.session_state.ops_auto_ran = True
         st.success(
             f"完成 · 配置床位={n_beds} · 初始分配="
             f"{payload['plan'].get('metrics', {}).get('assigned')} · "
@@ -174,8 +171,8 @@ def render_ops() -> None:
                     f"reward={st.session_state.last_ppo_result.get('total_reward')} "
                     "（研究对照，非默认上线策略）"
                 )
-            except Exception as exc:  # noqa: BLE001
-                st.error(f"PPO 失败：{exc}。确认 artifacts/ppo_icu.zip 存在且已装 sb3-contrib。")
+            except Exception:
+                st.error("PPO 运行失败，请确认模型权重、sb3-contrib 和工程数据库可用。")
 
     ppo_out = st.session_state.last_ppo_result
     if policy == "ppo" and ppo_out:
@@ -236,7 +233,15 @@ def render_ops() -> None:
         with st.expander("仿真 JSON"):
             st.json(sim)
     elif policy == "cp_sat":
-        plan = get_plan()
+        if not st.button("查询已有方案"):
+            st.info("当前尚未连接工程数据库。运行或查询时才会发起访问。")
+            disclaimer()
+            return
+        try:
+            plan = get_plan()
+        except Exception:
+            st.error("无法读取已有方案，请核对数据库连接和排床记录表。")
+            return
         if plan.get("status") == "ok" and plan.get("assignments"):
             st.info(f"已有方案 {plan.get('run_id')} — 再点运行可刷新滚动图")
             _kpi_row({}, plan)
